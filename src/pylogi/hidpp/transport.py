@@ -182,7 +182,25 @@ def _enum_linux() -> list[HidInfo]:
                              "bluetooth" if bus == 5 else "usb",
                              ue.get("HID_NAME", ""), ue.get("HID_PHYS", ""),
                              has_short, ue.get("HID_UNIQ", "")))
-    return found
+    return _drop_dj_children(found)
+
+
+_DJ_CHILD = re.compile(r"^(?P<base>.+/input\d+):\d+$")
+
+
+def _drop_dj_children(found: list[HidInfo]) -> list[HidInfo]:
+    """Newer kernels give each device paired to a receiver its own hidraw node ('.../input2:1').
+
+    It reaches the same device as the receiver's slot, so opening both made every reply arrive on two
+    channels and mixed the answers up (garbled names, no features, no lighting). Keep the receiver."""
+    parents = {i.phys for i in found}
+    out = []
+    for i in found:
+        m = _DJ_CHILD.match(i.phys or "")
+        if m and m.group("base") in parents:
+            continue
+        out.append(i)
+    return out
 
 
 _HID_PAGES = {0xFF00, 0xFF43}       # Logitech vendor pages: receivers / USB devices, Bluetooth LE devices

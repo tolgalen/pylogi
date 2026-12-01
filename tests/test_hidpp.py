@@ -531,3 +531,12 @@ class ImageMatchSizeSuffixTests(unittest.TestCase):
         self.assertEqual(match_device(self.CATALOG, "Signature M650", "mouse", ["b039"]), "signature_m650")
         self.assertEqual(match_device(self.CATALOG, "Signature M650 For Business", "mouse", []),
                          "signature_m650_for_business")
+
+
+class DjChildTest(unittest.TestCase):
+    def test_paired_device_node_is_not_opened_twice(self):
+        from pylogi.hidpp.transport import HidInfo, _drop_dj_children
+        rx = HidInfo("/dev/hidraw2", 0x46D, 0xC545, "usb", "rx", "usb-0000:00:14.0-3.3.2/input2", True)
+        child = HidInfo("/dev/hidraw7", 0x46D, 0x408E, "usb", "kb", "usb-0000:00:14.0-3.3.2/input2:1", True)
+        other = HidInfo("/dev/hidraw4", 0x46D, 0xC548, "usb", "bolt", "usb-0000:00:14.0-3.3.3/input1", True)
+        self.assertEqual(_drop_dj_children([rx, child, other]), [rx, other])
