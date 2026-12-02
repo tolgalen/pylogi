@@ -5,6 +5,16 @@ the release workflow copies the section of the tagged version into the GitHub re
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-02
+
+### Fixed
+- Linux: devices paired to a receiver were opened twice on newer kernels, which expose each of them as its own
+  `hidraw` node (`.../inputN:M`). Every reply arrived on both channels and got mixed up: the G915 showed a garbled name,
+  no capabilities, no lighting card and no tray entry. The extra node is now ignored.
+- A device whose name or feature table could not be read was left without capabilities until restart. Identification is
+  now retried (up to 3 times) and a half-read name is no longer remembered.
+- Harmless Qt Wayland warnings (text-input focus races, portal app id) no longer flood `pylogi.log`.
+
 ## [0.3.4] - 2026-11-08
 
 ### Added

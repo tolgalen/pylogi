@@ -173,6 +173,7 @@ class HidppDevice(Device):
         self.online = False
         self._onboard: Optional[Onboard] = None
         self._identified = False
+        self._id_tries = 0
         self.remember = None      # callback(name, kind) to persist the identity
         self.on_online = None     # callback(device) when it (re)connects
         self._battery_t = 0.0
@@ -215,17 +216,19 @@ class HidppDevice(Device):
 
     def _identify(self) -> None:
         d = self.dev
+        complete = True
         try:
             self.name = d.name() or self.name
             self.kind = d.kind()
+            if self.remember:
+                self.remember(self.name, self.kind)
         except HidppError:
-            pass
-        if self.remember:
-            self.remember(self.name, self.kind)
+            complete = False
         try:
             table = d.features()
         except HidppError:
             table = {}
+            complete = False
         c = self.caps
         if table.keys() & {F.UNIFIED_BATTERY, F.BATTERY_STATUS, F.BATTERY_VOLTAGE}:
             c.add(BATTERY)
@@ -263,7 +266,9 @@ class HidppDevice(Device):
             pass
         self.info.protocol = "%d.%d" % (self.dev.protocol or (0, 0))
         self.info.extra[N_("Features")] = ", ".join(f"{k:#06x}" for k in sorted(table))
-        self._identified = True
+        # a failed read must not leave the device without capabilities until restart: try again
+        self._id_tries += 1
+        self._identified = complete or self._id_tries >= 3     # ...but not forever
 
     # -- capability API ------------------------------------------------------
     def hosts(self): return ft.read_hosts(self.dev)

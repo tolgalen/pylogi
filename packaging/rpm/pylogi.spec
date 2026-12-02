@@ -3,7 +3,7 @@
 #
 # Fedora package (noarch): pyLogi runs on the distribution's own PySide6.
 # Build:  python scripts/build_rpm.py        (RPM and SRPM end up in ./dist)
-%{!?pylogi_version: %global pylogi_version 0.3.4}
+%{!?pylogi_version: %global pylogi_version 0.3.5}
 
 Name:           pylogi
 Version:        %{pylogi_version}
@@ -92,6 +92,9 @@ udevadm trigger --subsystem-match=hidraw --subsystem-match=misc >/dev/null 2>&1 
 %{_userunitdir}/pylogi.service
 
 %changelog
+* Wed Dec 02 2026 pyLogi contributors <candion@gmail.com> - 0.3.5-1
+- Linux: ignore the extra hidraw node of devices paired to a receiver (garbled G915, no lighting); retry identification; quiet Qt warnings
+
 * Sun Nov 08 2026 pyLogi contributors <candion@gmail.com> - 0.3.4-1
 - Windows: receivers, Bluetooth mice and webcams are detected; macOS support removed
 

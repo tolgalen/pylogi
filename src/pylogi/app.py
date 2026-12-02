@@ -15,6 +15,21 @@ from .core.config import Config
 from .i18n import available_languages, set_language
 
 
+# Harmless messages Qt prints on Wayland/GNOME (focus races in the text-input protocol, a portal
+# that refuses a second app id); they only flooded pylogi.log.
+_QT_NOISE = ("qt.qpa.wayland.textinput", "qt.qpa.services: Failed to register with host portal")
+
+
+def _quiet_qt_warnings() -> None:
+    from PySide6.QtCore import qInstallMessageHandler
+
+    def handler(mode, context, message):
+        if message.startswith(_QT_NOISE):
+            return
+        print(message, file=sys.stderr)
+    qInstallMessageHandler(handler)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command-line interface (also used to generate the Help and README option tables)."""
     ap = argparse.ArgumentParser(prog="pylogi", description="Manage Logitech devices")
@@ -106,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.lang and args.lang != "auto" and args.lang not in available_languages():
         ap.error(f"unknown language '{args.lang}' (see --languages)")
 
+    _quiet_qt_warnings()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("pyLogi")
     app.setDesktopFileName("pylogi")      # Wayland app_id: lets the dock match pylogi.desktop and show its icon
