@@ -5,6 +5,11 @@ the release workflow copies the section of the tagged version into the GitHub re
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-08
+
+### Fixed
+- The type check of the CI (`mypy`) failed on the HID API transport; no change in behaviour.
+
 ## [0.3.6] - 2026-12-08
 
 ### Added

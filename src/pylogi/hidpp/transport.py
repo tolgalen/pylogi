@@ -119,8 +119,8 @@ class HidapiTransport(Transport):
 
     def read(self, timeout: float) -> Optional[bytes]:
         if self._pending is not None:
-            data, self._pending = self._pending, None
-            return data
+            pending, self._pending = self._pending, None
+            return pending
         end = time.monotonic() + max(timeout, 0)
         while True:
             data = self._poll()
