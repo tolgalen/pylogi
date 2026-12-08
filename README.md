@@ -316,9 +316,10 @@ reach every application. **Not tested on real hardware:** host switching (it wou
 unpairing and Bluetooth removal (destructive; checked against recorded frames only), the GNOME helper extension (GNOME
 loads new extensions only after a login) and Windows.
 
-**Written from the protocol, not verified on hardware:** momentum scrolling (the diverted wheel's report layout and its sign), gestures (raw-XY reporting of the held button), the thumb wheel
+**Written from the protocol, not verified on hardware:** gestures (raw-XY reporting of the held button), the thumb wheel
 (`THUMB_WHEEL` 0x2150) and input injection on Windows (`SendInput`).
-They are covered by tests against recorded frames and fake system calls only; the counts per step of the thumb wheel
+Momentum scrolling is verified on an MX Anywhere 3S (direction, glide, hand-back of the wheel).
+The rest is covered by tests against recorded frames and fake system calls only; the counts per step of the thumb wheel
 (`actions.THUMB_STEP`) probably need tuning per model.
 
 Not implemented: the Actions Ring, Litra lights, headsets, vendor-specific UVC controls, active-window detection on

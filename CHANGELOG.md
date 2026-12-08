@@ -5,6 +5,12 @@ the release workflow copies the section of the tagged version into the GitHub re
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-09
+
+### Changed
+- Momentum scrolling is verified on a real MX Anywhere 3S (direction, glide and giving the wheel back); the documentation
+  no longer calls it untested.
+
 ## [0.3.7] - 2026-12-08
 
 ### Fixed

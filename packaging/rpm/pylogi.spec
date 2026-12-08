@@ -3,7 +3,7 @@
 #
 # Fedora package (noarch): pyLogi runs on the distribution's own PySide6.
 # Build:  python scripts/build_rpm.py        (RPM and SRPM end up in ./dist)
-%{!?pylogi_version: %global pylogi_version 0.3.7}
+%{!?pylogi_version: %global pylogi_version 0.3.8}
 
 Name:           pylogi
 Version:        %{pylogi_version}
@@ -92,6 +92,9 @@ udevadm trigger --subsystem-match=hidraw --subsystem-match=misc >/dev/null 2>&1 
 %{_userunitdir}/pylogi.service
 
 %changelog
+* Wed Dec 09 2026 pyLogi contributors <candion@gmail.com> - 0.3.8-1
+- Momentum scrolling verified on real hardware; documentation updated
+
 * Tue Dec 08 2026 pyLogi contributors <candion@gmail.com> - 0.3.7-1
 - Fix the type check that failed in CI (no change in behaviour)
 
