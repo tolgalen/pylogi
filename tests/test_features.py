@@ -315,6 +315,9 @@ class FakeUser32:
         self.sent.append(ptr._obj)
         return n
 
+    def MapVirtualKeyW(self, vk, kind):
+        return {0xA2: 0x1D, 0x41: 0x1E, 0x64: 0x4D}.get(vk, 0)      # LCtrl, A, a made-up keypad value
+
 
 class WindowsInjector(unittest.TestCase):
     def test_every_action_code_has_a_virtual_key(self):
@@ -340,6 +343,31 @@ class WindowsInjector(unittest.TestCase):
         self.assertEqual((m2.mi.dwFlags, m2.mi.mouseData), (0x0100, 1))
         self.assertEqual((w1.mi.dwFlags, ctypes.c_int32(w1.mi.mouseData).value), (0x0800, -120))
         self.assertEqual((w2.mi.dwFlags, w2.mi.mouseData), (0x1000, 240))
+
+
+    def test_scan_codes_travel_with_the_keys(self):
+        u = FakeUser32()
+        inj = injectors.WindowsInjector(u)
+        inj.key(A.MODIFIERS["ctrl"], True)
+        inj.key(A.KEYCODES["A"], True)
+        ctrl, a = u.sent
+        self.assertEqual((ctrl.ki.wVk, ctrl.ki.wScan, ctrl.ki.dwFlags), (0, 0x1D, 0x0008))   # modifier: scan code only
+        self.assertEqual((a.ki.wVk, a.ki.wScan, a.ki.dwFlags), (0x41, 0x1E, 0))               # letter: both
+
+    def test_keypad_keys_have_virtual_keys(self):
+        self.assertEqual(injectors._VK[A.KEYCODES["Num 0"]], 0x60)
+        self.assertEqual(injectors._VK[A.KEYCODES["Num 9"]], 0x69)
+        self.assertEqual(injectors._VK[A.KEYCODES["Num /"]], 0x6F)
+        self.assertIn(A.KEYCODES["Num Enter"], injectors._VK_EXTENDED)
+
+    def test_text_is_sent_as_unicode(self):
+        u = FakeUser32()
+        inj = injectors.WindowsInjector(u)
+        self.assertTrue(inj.type_char("ñ"))
+        self.assertTrue(inj.type_char("😀"))                              # outside the BMP: two surrogates
+        sent = [(e.ki.wVk, e.ki.wScan, e.ki.dwFlags) for e in u.sent]
+        self.assertEqual(sent[:2], [(0, ord("ñ"), 4), (0, ord("ñ"), 6)])
+        self.assertEqual([x[1] for x in sent[2::2]], [0xD83D, 0xDE00])
 
 
 class PlatformInjector(unittest.TestCase):

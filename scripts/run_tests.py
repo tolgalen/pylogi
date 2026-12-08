@@ -21,7 +21,28 @@ if "--coverage" in sys.argv:
     cov = coverage.Coverage(config_file=str(ROOT / "pyproject.toml"))
     cov.start()
 suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT / "tests"))
-result = unittest.TextTestRunner(verbosity=1).run(suite)
+
+
+class _Result(unittest.TextTestResult):
+    """Destroy the windows a test leaves behind.
+
+    Every live top-level widget is restyled on each ``QApplication.setStyleSheet`` (the theme tests call it), so
+    leaked windows made later tests several seconds slower each.
+    """
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        qapp = sys.modules.get("PySide6.QtWidgets") and sys.modules["PySide6.QtWidgets"].QApplication.instance()
+        if qapp is None:
+            return
+        from PySide6.QtCore import QCoreApplication, QEvent
+        for w in qapp.topLevelWidgets():
+            w.close()
+            w.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+result = unittest.TextTestRunner(verbosity=1, resultclass=_Result).run(suite)
 if cov is not None:
     cov.stop()
     cov.save()

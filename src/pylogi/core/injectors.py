@@ -26,14 +26,17 @@ _VK: dict[int, int] = {
 }
 _VK |= dict(zip(range(16, 26), map(ord, "QWERTYUIOP"))) | dict(zip(range(30, 39), map(ord, "ASDFGHJKL"))) | \
     dict(zip(range(44, 51), map(ord, "ZXCVBNM"))) | {58 + i: 0x6F + i for i in range(1, 11)}   # F1..F10
-_VK_EXTENDED = {102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 125}
+_VK |= {**{c: 0x60 + i for i, c in zip(range(10), (82, 79, 80, 81, 75, 76, 77, 71, 72, 73))},
+        100: 0xA5, 55: 0x6A, 78: 0x6B, 74: 0x6D, 83: 0x6E, 98: 0x6F, 96: 0x0D}                       # keypad
+_VK_EXTENDED = {96, 98, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 125}
+_SCAN_ONLY = {29, 42, 56, 125, 100}      # modifiers go in by scan code: the same key whatever the layout
 _VK_MOUSE = {0x110: (0x0002, 0x0004, 0), 0x111: (0x0008, 0x0010, 0), 0x112: (0x0020, 0x0040, 0),
              0x113: (0x0080, 0x0100, 1), 0x114: (0x0080, 0x0100, 2)}      # (down, up, xbutton)
 
 class WindowsInjector(Injector):
     """SendInput for keyboard, mouse buttons and the wheels."""
     INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x0001, 0x0002
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, KEYEVENTF_SCANCODE = 0x0001, 0x0002, 0x0004, 0x0008
     MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL = 0x0800, 0x1000
 
     def __init__(self, user32=None):
@@ -76,7 +79,28 @@ class WindowsInjector(Injector):
         if vk is None:
             return
         flags = (self.KEYEVENTF_EXTENDEDKEY if code in _VK_EXTENDED else 0) | (0 if down else self.KEYEVENTF_KEYUP)
-        self._send(ki=self._KB(vk, 0, flags, 0, 0))
+        scan = self._scan(vk)
+        if code in _SCAN_ONLY and scan:
+            self._send(ki=self._KB(0, scan, flags | self.KEYEVENTF_SCANCODE, 0, 0))
+        else:
+            self._send(ki=self._KB(vk, scan, flags, 0, 0))     # applications that read the scan code see it too
+
+    def _scan(self, vk: int) -> int:
+        """Hardware scan code of a virtual key (MAPVK_VK_TO_VSC), 0 when unknown."""
+        mapper = getattr(self.user32, "MapVirtualKeyW", None)
+        try:
+            return int(mapper(vk, 0)) & 0xFF if mapper else 0
+        except (TypeError, ValueError, OSError):
+            return 0
+
+    def type_char(self, ch: str) -> bool:
+        """Typed text goes in as Unicode, so it does not depend on the keyboard layout."""
+        data = ch.replace("\n", "\r").encode("utf-16-le")
+        for i in range(0, len(data), 2):                       # a character outside the BMP is two surrogates
+            unit = int.from_bytes(data[i:i + 2], "little")
+            for flags in (self.KEYEVENTF_UNICODE, self.KEYEVENTF_UNICODE | self.KEYEVENTF_KEYUP):
+                self._send(ki=self._KB(0, unit, flags, 0, 0))
+        return True
 
     def rel(self, code: int, value: int) -> None:
         if code in (8, 6):                      # REL_WHEEL / REL_HWHEEL, one notch = 120

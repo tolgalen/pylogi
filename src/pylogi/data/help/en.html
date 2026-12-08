@@ -54,6 +54,7 @@ It talks to the devices directly (HID++), so you do not need any Logitech softwa
 <li><b>Report rate</b>: how often the device reports to the computer. Devices with onboard profiles only allow changing it in host mode (see <a href="#profiles">Profiles</a>).</li>
 <li><b>SmartShift</b>: ratchet or free-spinning wheel, with a threshold for automatic switching.</li>
 <li><b>Wheel</b>: <i>Smooth (high-resolution) scrolling</i> and <i>Invert scrolling direction</i>.</li>
+<li><b>Momentum scrolling</b> (mice with a high-resolution wheel, needs the software actions): the wheel is handed to pyLogi, which keeps the scroll gliding after you stop. Distance, glide length, top speed and speed-up are adjustable. pyLogi gives the wheel back when you switch it off or quit; if it is killed, switch the mouse off and on. Written from the documented protocol; not yet verified on real hardware.</li>
 <li><b>Thumb wheel</b> (mice that have one): <i>Invert thumb wheel direction</i> and what it does. <i>Horizontal scroll (system)</i> leaves it to the operating system; the other modes (horizontal scroll by pyLogi, zoom with Ctrl, volume, switch tabs) are performed by pyLogi, which must be running. Written from the documented protocol; not yet verified on real hardware.</li>
 </ul>
 

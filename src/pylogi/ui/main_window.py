@@ -231,7 +231,7 @@ class MainWindow(QMainWindow):
             self.images.custom = dict(self.cfg.get("pictures", {}))
         if not allow_download or not self.images or self.cfg.get("device_images") is not None:
             return
-        QTimer.singleShot(400, self._ask_photos)
+        QTimer.singleShot(400, self, self._ask_photos)
 
     def _ask_photos(self) -> None:
         yes = QMessageBox.question(
@@ -251,20 +251,20 @@ class MainWindow(QMainWindow):
         if self.images:
             self.images.enabled = self.cfg.get("device_images") is True
             self.images.custom = dict(self.cfg.get("pictures", {}))
-        QTimer.singleShot(0, self._retranslate)
+        QTimer.singleShot(0, self, self._retranslate)
 
     # -- language / images
     def set_ui_language(self, code: str) -> None:
         self.cfg.set("language", code)
         set_language(code)
-        QTimer.singleShot(0, self._retranslate)
+        QTimer.singleShot(0, self, self._retranslate)
 
     def set_appearance(self, appearance: str, theme_id: str) -> None:
         """Change light/dark/system and the named theme; the UI is rebuilt with the new colours."""
         self.cfg.set("appearance", appearance)
         self.cfg.set("theme", theme_id)
         theme.apply(QApplication.instance(), appearance, theme_id)
-        QTimer.singleShot(0, self._retranslate)
+        QTimer.singleShot(0, self, self._retranslate)
 
     def _app_state(self, state) -> None:
         if hasattr(self.manager, "set_active"):
@@ -274,7 +274,7 @@ class MainWindow(QMainWindow):
         """The OS switched between light and dark: follow it when the appearance is 'system'."""
         if self.cfg.get("appearance", "system") == "system":
             theme.apply(QApplication.instance(), "system", self.cfg.get("theme", "default"))
-            QTimer.singleShot(0, self._retranslate)
+            QTimer.singleShot(0, self, self._retranslate)
 
     def _retranslate(self) -> None:
         cur = self.current

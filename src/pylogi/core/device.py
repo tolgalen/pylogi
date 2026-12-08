@@ -142,6 +142,9 @@ class Device:
     def key_presence(self) -> set[int] | None: return None
     def wheel(self) -> tuple[bool, bool]: raise Unsupported
     def set_wheel(self, hires: bool | None = None, invert: bool | None = None) -> None: raise Unsupported
+    def wheel_divert(self) -> bool: raise Unsupported
+    def set_wheel_divert(self, on: bool) -> None: raise Unsupported
+    def wheel_multiplier(self) -> int: raise Unsupported
     def thumb(self) -> tuple[bool, bool]: raise Unsupported          # (diverted to software, inverted)
     def set_thumb(self, diverted: bool | None = None, invert: bool | None = None) -> None: raise Unsupported
     def fn_lock(self) -> bool: raise Unsupported
@@ -277,6 +280,9 @@ class HidppDevice(Device):
     def key_presence(self): return ft.read_key_presence(self.dev)
     def wheel(self): return ft.read_wheel(self.dev)
     def set_wheel(self, hires=None, invert=None): ft.write_wheel(self.dev, hires, invert)
+    def wheel_divert(self): return ft.wheel_divert(self.dev)
+    def set_wheel_divert(self, on): ft.set_wheel_divert(self.dev, on)
+    def wheel_multiplier(self): return ft.wheel_multiplier(self.dev)
     def thumb(self): return ft.read_thumb(self.dev)
     def set_thumb(self, diverted=None, invert=None): ft.write_thumb(self.dev, diverted, invert)
     def fn_lock(self): return ft.read_fn_lock(self.dev)

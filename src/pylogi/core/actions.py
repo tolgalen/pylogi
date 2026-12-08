@@ -13,7 +13,7 @@ Binding = JSON dict, keyed by button (control id) inside a profile:
   {"type": "media",   "name": "Play/Pause"}            media / browser key
   {"type": "mouse",   "button": "left"|"right"|"middle"|"back"|"forward"}
   {"type": "scroll",  "dir": "up"|"down"|"left"|"right"}
-  {"type": "text",    "text": "hello"}                  typed with a US-layout key map
+  {"type": "text",    "text": "hello"}                  typed with the key map of the active layout (US, es, gb, de, fr)
   {"type": "command", "cmd": "firefox --new-window"}   run a program (no shell)
   {"type": "dpi",     "mode": "next"|"prev"}           cycle the DPI value
   {"type": "macro",   "script": "key ctrl+c\nwait 100"} a sequence of the actions above (see core.macros)
@@ -54,8 +54,11 @@ KEYCODES: dict[str, int] = {
     "Esc": 1, "Backspace": 14, "Tab": 15, "Enter": 28, "Space": 57, "Insert": 110, "Delete": 111,
     "Home": 102, "End": 107, "Page Up": 104, "Page Down": 109, "Up": 103, "Down": 108,
     "Left": 105, "Right": 106, "Print Screen": 99,
+    **{f"Num {d}": c for d, c in zip("7894561230", (71, 72, 73, 75, 76, 77, 79, 80, 81, 82))},
+    "Num /": 98, "Num *": 55, "Num -": 74, "Num +": 78, "Num .": 83, "Num Enter": 96,
 }
 MODIFIERS = {"ctrl": 29, "shift": 42, "alt": 56, "meta": 125}
+ALTGR = 100                              # right alt: the third level of most non-US layouts
 MEDIA = {"Play/Pause": 164, "Next track": 163, "Previous track": 165, "Stop": 166, "Mute": 113,
          "Volume up": 115, "Volume down": 114, "Calculator": 140, "Mail": 155, "Browser home": 172,
          "Browser back": 158, "Browser forward": 159, "Browser search": 217, "My computer": 144}
@@ -125,6 +128,17 @@ def describe(b: dict | None) -> str:
     return ""
 
 
+def split_command(cmd: str, windows: bool | None = None) -> list[str]:
+    """Split a command line into arguments.  Windows paths keep their backslashes and quoted arguments lose
+    only the quotes (``shlex`` in POSIX mode would eat the backslashes)."""
+    if windows is None:
+        windows = os.name == "nt"
+    if not windows:
+        return shlex.split(cmd)
+    parts = shlex.split(cmd, posix=False)
+    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
+
+
 # ------------------------------------------------------------------- injectors
 class Injector:
     available = False
@@ -135,6 +149,10 @@ class Injector:
     def close(self) -> None: ...
 
     # helpers shared by every backend
+    def type_char(self, ch: str) -> bool:
+        """Type one character as Unicode (True), or False when the backend only presses keys."""
+        return False
+
     def tap(self, code: int) -> None:
         self.key(code, True)
         self.key(code, False)
@@ -153,7 +171,7 @@ class UInputInjector(Injector):
                 fcntl.ioctl(self.fd, self.UI_SET_EVBIT, ev)
             for code in list(range(1, 249)) + list(range(0x110, 0x118)):
                 fcntl.ioctl(self.fd, self.UI_SET_KEYBIT, code)
-            for rel in (0, 1, 6, 8):                 # X, Y, HWHEEL, WHEEL
+            for rel in (0, 1, 6, 8, 11):             # X, Y, HWHEEL, WHEEL, WHEEL_HI_RES
                 fcntl.ioctl(self.fd, self.UI_SET_RELBIT, rel)
             setup = struct.pack("HHHH80sI", 0x03, 0x046D, 0x0, 1, name.encode(), 0)
             fcntl.ioctl(self.fd, self.UI_DEV_SETUP, setup)
@@ -379,9 +397,11 @@ class ActionEngine:
         self.detector = detector if detector is not None else AutoDetector()
         self._devs: dict[tuple[int, int], object] = {}
         self._held: dict[str, set[int]] = {}
+        self._mods_down: dict[int, int] = {}                # injected modifiers: how many actions hold each
         self._orig: dict[tuple[str, int], tuple[bool, int]] = {}   # how each button was before we touched it
         self._lock = threading.RLock()
         self.active_app: Optional[str] = None
+        self._layout: Optional[str] = None             # keyboard layout for typed text, detected on first use
         self._stop = threading.Event()
         self._watcher: Optional[threading.Thread] = None
         self.on_profile_change: Callable[[Optional[str]], None] | None = None
@@ -390,6 +410,7 @@ class ActionEngine:
         self._rawxy: set[tuple[str, int]] = set()                   # (uid, cid) whose raw-XY reporting we switched on
         self._macros: set[int] = set()                              # ids of the macro scripts running (no overlapping runs)
         self._thumb_acc: dict[str, int] = {}
+        self._glide: dict[str, tuple] = {}                  # uid -> (Momentum, notch carry) of diverted wheels
 
     # -- profile watching ----------------------------------------------------------
     def start_watching(self) -> None:
@@ -399,6 +420,11 @@ class ActionEngine:
 
     def stop(self) -> None:
         self._stop.set()                  # also ends macros that are running
+        with self._lock:
+            devs = {id(d): d for d in self._devs.values()}.values()
+        for dev in list(devs):            # a wheel left diverted would not scroll until the mouse reconnects
+            if dev.uid in self._glide:
+                self.release_wheel(dev)
         self.injector.close()
 
     def _watch(self) -> None:
@@ -500,6 +526,56 @@ class ActionEngine:
         if mode != "native":
             self.register(dev)
 
+    def configure_wheel(self, dev) -> None:
+        """Divert the main wheel and glide it (momentum scrolling), or give it back when the option is off."""
+        from . import momentum
+        if not getattr(dev, "online", False) or not dev.has("wheel") or not self.settings.managed(dev):
+            return
+        on, raw = self.settings.momentum(dev)
+        if not on or not self.injector.available:
+            self.release_wheel(dev)
+            return
+        carry = [0]
+
+        def emit(units: int) -> None:                      # high-resolution units, plus whole notches for old clients
+            self.injector.rel(11, units)
+            carry[0] += units
+            notches = int(carry[0] / momentum.UNITS_PER_NOTCH)
+            if notches:
+                carry[0] -= notches * momentum.UNITS_PER_NOTCH
+                self.injector.rel(8, notches)
+
+        with self._lock:
+            old = self._glide.pop(dev.uid, None)
+        if old:
+            old[0].stop()
+        glide = momentum.Momentum(emit, lambda: momentum.Params.from_dict(self.settings.momentum(dev)[1]))
+        mult = dev.wheel_multiplier()
+        dev.set_wheel_divert(True)
+        with self._lock:
+            self._glide[dev.uid] = (glide, mult)
+        self.register(dev)
+        glide.start()
+
+    def release_wheel(self, dev) -> None:
+        """Stop gliding and let the mouse scroll on its own again."""
+        with self._lock:
+            entry = self._glide.pop(dev.uid, None)
+        if entry:
+            entry[0].stop()
+        if getattr(dev, "online", False) and dev.has("wheel"):
+            try:
+                if dev.wheel_divert():
+                    dev.set_wheel_divert(False)
+            except Exception as e:
+                _debuglog.log("error", f"returning the wheel to the mouse: {e!r}")
+
+    def on_wheel(self, dev, notches: float) -> None:
+        entry = self._glide.get(dev.uid)
+        if entry:
+            from . import momentum
+            entry[0].feed(notches * momentum.UNITS_PER_NOTCH)
+
     # -- events -------------------------------------------------------------------------
     def _on_report(self, ch, report: bytes) -> None:
         if len(report) < 12 or report[0] != 0x11:
@@ -517,6 +593,13 @@ class ActionEngine:
             cids = ft.parse_diverted(report, idx)
             if cids is not None:
                 self.handle_buttons(dev, set(cids))
+                return
+        glide = self._glide.get(dev.uid)
+        if glide:
+            widx = dev.dev.feature_index(F.HIRES_WHEEL)
+            moved = ft.parse_wheel(report, widx, glide[1]) if widx else None
+            if moved is not None:
+                self.on_wheel(dev, moved)
                 return
         if dev.has("thumbwheel"):
             tidx = dev.dev.feature_index(F.THUMB_WHEEL)
@@ -654,7 +737,7 @@ class ActionEngine:
                 return
             seq = codes + [key]
             for c in (seq if down else reversed(seq)):
-                inj.key(c, down)
+                self._key(inj, c, down)
         elif t == "mouse":
             code = MOUSE.get(b.get("button", ""))
             if code:
@@ -671,16 +754,11 @@ class ActionEngine:
             inj.rel(axis, val)
         elif t == "text":
             for ch in b.get("text", ""):
-                k = char_keys(ch)
-                if k:
-                    if k[1]:
-                        inj.key(MODIFIERS["shift"], True)
-                    inj.tap(k[0])
-                    if k[1]:
-                        inj.key(MODIFIERS["shift"], False)
+                if not inj.type_char(ch):                 # no Unicode typing: press the keys of the layout
+                    self._type_with_keys(inj, ch)
         elif t == "command":
             try:
-                subprocess.Popen(shlex.split(b.get("cmd", "")), stdin=subprocess.DEVNULL,
+                subprocess.Popen(split_command(b.get("cmd", "")), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
             except (OSError, ValueError):
@@ -689,6 +767,33 @@ class ActionEngine:
             self._step_dpi(dev, +1 if b.get("mode", "next") == "next" else -1)
         elif t == "macro":
             self.run_macro(dev, b.get("script", ""))
+
+    _MOD_CODES = frozenset(MODIFIERS.values()) | {ALTGR}
+
+    def _key(self, inj, code: int, down: bool) -> None:
+        """Press or release a key; a modifier already held by another action stays held until the last one lets go."""
+        if code not in self._MOD_CODES:
+            inj.key(code, down)
+            return
+        with self._lock:
+            n = self._mods_down.get(code, 0)
+            n = n + 1 if down else max(n - 1, 0)
+            self._mods_down[code] = n
+            if (down and n == 1) or (not down and n == 0):
+                inj.key(code, down)
+
+    def _type_with_keys(self, inj, ch: str) -> None:
+        from . import layouts
+        if self._layout is None:
+            self._layout = layouts.detect()
+        for code, shift, altgr in layouts.keys(ch, self._layout) or ():
+            for mod, on in ((MODIFIERS["shift"], shift), (ALTGR, altgr)):
+                if on:
+                    self._key(inj, mod, True)
+            inj.tap(code)
+            for mod, on in ((ALTGR, altgr), (MODIFIERS["shift"], shift)):
+                if on:
+                    self._key(inj, mod, False)
 
     def _step_dpi(self, dev, direction: int) -> None:
         try:

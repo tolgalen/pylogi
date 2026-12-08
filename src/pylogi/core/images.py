@@ -24,6 +24,8 @@ from typing import Optional
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QPixmap
 
+from . import debuglog as _debuglog
+
 BASES = ["https://assets.openlogi.org", "https://v0-1.openlogi-assets.pages.dev"]
 INDEX_MAX_AGE = 7 * 24 * 3600
 PREFERRED = ("front_core.png", "front.png")
@@ -245,7 +247,8 @@ class ImageProvider(QObject):
             self._fetch_file(key, entry, fname)
             self._keys[sig] = (key, fname)
             self.ready.emit()
-        except Exception:
+        except Exception as e:
+            _debuglog.log("error", f"device image {sig}: {e!r}")
             self._failed.add(sig)  # keep the drawn icon; retried next run
         finally:
             self._busy.discard(sig)
@@ -285,7 +288,8 @@ class ImageProvider(QObject):
             meta = json.loads(self._fetch_file(key, entry, res["image_metadata"]).read_text(encoding="utf-8"))
             slots = parse_button_slots(meta)
             self._layouts[sig] = (str(png), slots) if slots else None
-        except Exception:
+        except Exception as e:
+            _debuglog.log("error", f"button layout {sig}: {e!r}")
             self._layouts[sig] = None
         finally:
             self._busy.discard(sig + "#L")

@@ -3,7 +3,7 @@
 #
 # Fedora package (noarch): pyLogi runs on the distribution's own PySide6.
 # Build:  python scripts/build_rpm.py        (RPM and SRPM end up in ./dist)
-%{!?pylogi_version: %global pylogi_version 0.3.5}
+%{!?pylogi_version: %global pylogi_version 0.3.6}
 
 Name:           pylogi
 Version:        %{pylogi_version}
@@ -92,6 +92,9 @@ udevadm trigger --subsystem-match=hidraw --subsystem-match=misc >/dev/null 2>&1 
 %{_userunitdir}/pylogi.service
 
 %changelog
+* Tue Dec 08 2026 pyLogi contributors <candion@gmail.com> - 0.3.6-1
+- Momentum scrolling; typed text follows the keyboard layout; keypad keys; Windows scan codes and command quoting; faster tests
+
 * Wed Dec 02 2026 pyLogi contributors <candion@gmail.com> - 0.3.5-1
 - Linux: ignore the extra hidraw node of devices paired to a receiver (garbled G915, no lighting); retry identification; quiet Qt warnings
 

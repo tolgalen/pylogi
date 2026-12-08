@@ -71,6 +71,14 @@ class DeviceSettings:
         self.save(dev, "thumb", {"mode": cur_mode if mode is None else mode,
                                  "invert": cur_inv if invert is None else invert})
 
+    def momentum(self, dev: Device) -> tuple[bool, dict]:
+        """(enabled, parameters) of momentum scrolling; see core.momentum.Params."""
+        m = self._rec(dev).get("momentum") or {}
+        return bool(m.get("on", False)), {k: v for k, v in m.items() if k != "on"}
+
+    def save_momentum(self, dev: Device, on: bool, params: dict | None = None) -> None:
+        self.save(dev, "momentum", {"on": on, **(params if params is not None else self.momentum(dev)[1])})
+
     # -- webcam: control values and video mode, written again when the camera is plugged in
     def camera(self, dev: Device) -> dict[str, int]:
         return dict(self._rec(dev).get("camera") or {})
@@ -162,6 +170,8 @@ class DeviceSettings:
             dev.set_smartshift(bool(rec["smartshift"][0]), int(rec["smartshift"][1]))
         if rec.get("wheel") and dev.has("wheel"):
             dev.set_wheel(bool(rec["wheel"][0]), bool(rec["wheel"][1]))
+        if self.engine is not None and dev.has("wheel") and (rec.get("momentum") or {}).get("on"):
+            self.engine.configure_wheel(dev)
         if rec.get("thumb") and dev.has("thumbwheel"):
             if self.engine is not None:
                 self.engine.configure_thumb(dev)
@@ -203,6 +213,8 @@ class DeviceSettings:
 
     def release(self, dev: Device) -> None:
         """Undo the diversions / remaps pyLogi applied to a device's buttons (no camera changes)."""
+        if self.engine is not None and dev.online:
+            self.engine.release_wheel(dev)
         if not dev.online or not dev.has("buttons"):
             return
         if self.engine is not None:

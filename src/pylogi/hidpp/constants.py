@@ -11,6 +11,7 @@ RECEIVERS: dict[int, tuple[str, int]] = {
     0xC532: ("Unifying", 6),
     **{pid: ("Lightspeed", 1) for pid in (0xC539, 0xC53A, 0xC53D, 0xC53F,
                                           0xC541, 0xC545, 0xC547, 0xC54D)},
+    0xC53E: ("Lightspeed", 1),                     # Spotlight presenter receiver (one remote)
     **{pid: ("Nano", 2) for pid in (0xC518, 0xC51A, 0xC51B, 0xC521, 0xC525,
                                     0xC526, 0xC52E, 0xC52F, 0xC531, 0xC534,
                                     0xC535, 0xC537)},

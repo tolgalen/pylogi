@@ -5,6 +5,30 @@ the release workflow copies the section of the tagged version into the GitHub re
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-08
+
+### Added
+- Momentum scrolling (Pointer card, per mouse, off by default): the wheel is diverted to pyLogi, which keeps the scroll
+  gliding after you stop. Adjustable distance per notch, glide length, top speed and speed-up when spinning fast. The wheel
+  is given back when it is switched off or pyLogi quits. Written from the protocol; not verified on a real wheel.
+- Keypad keys (`Num 0`..`Num 9`, `Num +` ...) in keyboard shortcuts and macros.
+- Receiver `046d:c53e` (Spotlight presenter) is recognised.
+- Typed text follows the keyboard layout. Linux: Spanish, UK, German and French maps (AltGr, dead keys, `ñ`, `€`, `á`...)
+  chosen from the desktop's layout, or forced with `PYLOGI_LAYOUT`. Windows: characters are sent as Unicode, so any
+  layout works (not verified on a real Windows machine).
+
+### Fixed
+- A modifier held by one action (Ctrl, Shift, AltGr) is no longer released when another action that also uses it finishes.
+- Windows: `Run command` keeps backslashes in paths and drops the quotes around arguments (`"C:\Program Files\x.exe"`).
+- Windows: keys carry their scan code, and modifiers are sent by scan code, so applications that read it see them.
+- The camera page raised "object already deleted" when it was destroyed (for example by a theme change) within two
+  seconds of pressing the auto-settings button. Delayed callbacks of the main window are now tied to it as well.
+- Failures reading device images, button layouts and key presence are written to the debug log instead of vanishing.
+
+### Changed
+- The test suite runs in a third of the time (96 s -> 32 s): windows left by a test are destroyed, so the theme tests no
+  longer restyle dozens of leaked windows.
+
 ## [0.3.5] - 2026-12-02
 
 ### Fixed

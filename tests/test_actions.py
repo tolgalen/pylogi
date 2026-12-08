@@ -87,6 +87,7 @@ def make(tmp=None):
     settings = DeviceSettings(cfg)
     inj = RecordingInjector()
     engine = A.ActionEngine(settings, inj, detector=type("D", (), {"available": False, "reason": "x", "current": lambda s: None})())
+    engine._layout = "us"                      # typed text must not depend on the machine running the tests
     return t, dev, settings, engine, inj
 
 
@@ -214,6 +215,43 @@ class MiscTests(unittest.TestCase):
         self.assertEqual(A.char_keys("?"), (53, 1))
         self.assertIsNone(A.char_keys("€"))
 
+    def test_windows_command_lines_keep_backslashes_and_lose_quotes(self):
+        self.assertEqual(A.split_command(r'"C:\Program Files\x.exe" --a "b c" d', windows=True),
+                         [r"C:\Program Files\x.exe", "--a", "b c", "d"])
+        self.assertEqual(A.split_command("echo 'a b'", windows=False), ["echo", "a b"])
+
+    def test_a_modifier_held_by_another_action_stays_down(self):
+        t, dev, st, eng, inj = make()
+        ctrl = A.MODIFIERS["ctrl"]
+        eng.perform(dev, {"type": "key", "mods": ["ctrl"], "key": "C"}, True)      # button 1 holds Ctrl + C
+        eng.perform(dev, {"type": "key", "mods": ["ctrl"], "key": "V"}, True)      # button 2 also wants Ctrl
+        eng.perform(dev, {"type": "key", "mods": ["ctrl"], "key": "V"}, False)
+        self.assertNotIn(("key", ctrl, False), inj.events)                         # still held for button 1
+        eng.perform(dev, {"type": "key", "mods": ["ctrl"], "key": "C"}, False)
+        self.assertEqual(inj.events.count(("key", ctrl, True)), 1)
+        self.assertEqual(inj.events.count(("key", ctrl, False)), 1)
+
+    def test_keypad_keys_are_selectable(self):
+        self.assertEqual((A.KEYCODES["Num 0"], A.KEYCODES["Num 7"], A.KEYCODES["Num Enter"]), (82, 71, 96))
+        self.assertEqual(len(set(A.KEYCODES.values())), len(A.KEYCODES))           # no two names share a key
+
+    def test_text_follows_the_keyboard_layout(self):
+        t, dev, st, eng, inj = make()
+        eng._layout = "es"
+        eng.perform(dev, {"type": "text", "text": "@á"}, True)
+        shift, altgr, acute, a = A.MODIFIERS["shift"], A.ALTGR, 40, 30
+        self.assertEqual(inj.events, [("key", altgr, True), ("key", 3, True), ("key", 3, False), ("key", altgr, False),
+                                      ("key", acute, True), ("key", acute, False), ("key", a, True), ("key", a, False)])
+        self.assertNotIn(("key", shift, True), inj.events)
+
+    def test_unicode_backend_types_without_key_codes(self):
+        class Uni(RecordingInjector):
+            def type_char(self, ch): self.events.append(("char", ch)); return True
+        t, dev, st, eng, inj = make()
+        inj = eng.injector = Uni()
+        eng.perform(dev, {"type": "text", "text": "ñ€"}, True)
+        self.assertEqual(inj.events, [("char", "ñ"), ("char", "€")])
+
     def test_command_action_runs_without_a_shell(self):
         t, dev, st, eng, inj = make()
         d = Path(tempfile.mkdtemp())
@@ -263,7 +301,9 @@ class WheelAndPersistenceTests(unittest.TestCase):
                 if data[2] == 8:
                     fn = data[3] >> 4
                     hdr = bytes([0x11, data[1], data[2], data[3]])
-                    if fn == 1:
+                    if fn == 0:
+                        s.q.append(hdr + bytes([8, 0]).ljust(16, b"\0"))        # 8 high-resolution steps a notch
+                    elif fn == 1:
                         s.q.append(hdr + bytes([s.mode]).ljust(16, b"\0"))
                     elif fn == 2:
                         s.mode = data[4]
@@ -299,6 +339,42 @@ class WheelAndPersistenceTests(unittest.TestCase):
         st.apply(dev)
         self.assertEqual(ft.read_wheel(dev.dev), (True, True))
         self.assertEqual(sent, [{4: (255, 0, 0), 5: (0, 255, 0)}])
+
+    def test_momentum_scrolling_diverts_the_wheel_glides_and_gives_it_back(self):
+        t, dev = self._wheel_dev()
+        st = DeviceSettings(Config(Path(tempfile.mkdtemp()) / "c.json"))
+        inj = RecordingInjector()
+        eng = A.ActionEngine(st, inj, detector=type("D", (), {"available": False, "reason": "x", "current": lambda s: None})())
+        st.save_momentum(dev, True, {"glide_ms": 30, "boost": 0})
+        t.mode = 0x02                                                       # high-resolution, not diverted
+        eng.configure_wheel(dev)
+        self.assertEqual(t.mode, 0x03)                                      # diverted, the other bits kept
+        notch = bytes([0x11, 1, 8, 0x00, 0x10]) + struct.pack(">h", 8) + bytes(13)    # 8/8 = one notch up
+        eng._on_report(dev.dev.ch, notch)
+        for _ in range(100):
+            if sum(e[2] for e in inj.events if e[:2] == ("rel", 11)) >= 120:
+                break
+            time.sleep(0.02)
+        hires = sum(e[2] for e in inj.events if e[:2] == ("rel", 11))
+        notches = sum(e[2] for e in inj.events if e[:2] == ("rel", 8))
+        self.assertEqual((hires, notches), (120, 1))
+        eng.release_wheel(dev)
+        self.assertEqual(t.mode, 0x02)                                      # scrolls on its own again
+        inj.events.clear()
+        eng._on_report(dev.dev.ch, notch)
+        self.assertEqual(inj.events, [])
+
+    def test_momentum_off_leaves_the_wheel_alone_and_stop_returns_it(self):
+        t, dev = self._wheel_dev()
+        st = DeviceSettings(Config(Path(tempfile.mkdtemp()) / "c.json"))
+        eng = A.ActionEngine(st, RecordingInjector(), detector=type("D", (), {"available": False, "reason": "x", "current": lambda s: None})())
+        eng.configure_wheel(dev)
+        self.assertEqual(t.mode, 0)
+        st.save_momentum(dev, True)
+        eng.configure_wheel(dev)
+        self.assertEqual(t.mode & 1, 1)
+        eng.stop()                                                          # leaving pyLogi must not leave a dead wheel
+        self.assertEqual(t.mode & 1, 0)
 
     def test_iso_layout_has_the_extra_keys_and_a_tall_enter(self):
         from pylogi.ui.keyboard_widget import KeyboardWidget, ROWS, iso_rows

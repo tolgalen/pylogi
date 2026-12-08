@@ -362,7 +362,8 @@ def positions_for(dev, rec: dict) -> Positions:
     from ..ui.keyboard_widget import build_rows, detect_form
     try:
         presence = dev.key_presence()
-    except Exception:
+    except Exception as e:
+        _debuglog.log("error", f"reading the key presence: {e!r}")
         presence = None
     auto_layout, auto_numpad = detect_form(presence, dev.name)
     layout, size = rec.get("key_layout", "auto"), rec.get("key_size", "auto")

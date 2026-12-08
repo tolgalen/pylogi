@@ -97,6 +97,8 @@ class PointerCard(Card):
                 grid.addWidget(QLabel(tr("Wheel")), r, 0)
                 grid.addWidget(hires, r, 1, 1, 2)
                 grid.addWidget(inv, r + 1, 1, 1, 2)
+                if settings is not None and engine is not None and engine.injector.available:
+                    r = self._momentum_rows(grid, r + 2)
         if dev.has("thumbwheel"):
             res = guarded(self, dev.thumb, quiet=True)
             if res is not None:
@@ -116,6 +118,42 @@ class PointerCard(Card):
                 grid.addWidget(self.thumb_mode, r, 1, 1, 2)
                 grid.addWidget(self.thumb_inv, r + 1, 1, 1, 2)
         grid.setColumnStretch(1, 1)
+
+    # name, label, minimum, maximum, unit shown after the value
+    _GLIDE = (("distance", N_("Distance per notch"), 25, 500, "%"), ("glide_ms", N_("Glide length"), 30, 1500, " ms"),
+              ("max_speed", N_("Top speed"), 2, 200, "/s"), ("boost", N_("Speed-up when spinning fast"), 0, 200, "%"))
+
+    def _momentum_rows(self, grid, r: int) -> int:
+        """Momentum scrolling: a switch and its four sliders.  Returns the last row used, minus the caller's own."""
+        from ...core.momentum import Params
+        on, raw = self.settings.momentum(self.dev)
+        params = Params.from_dict(raw).to_dict()
+        params["distance"] = round(params["distance"] * 100)
+        self.glide_on = Switch(tr("Momentum scrolling (the wheel keeps gliding)"))
+        self.glide_on.setChecked(on)
+        grid.addWidget(self.glide_on, r, 1, 1, 2)
+        self.glide_sliders = {}
+        for i, (name, label, lo, hi, unit) in enumerate(self._GLIDE, start=1):
+            sl = _slider(lo, hi, min(max(int(params[name]), lo), hi))
+            val = QLabel(f"{sl.value()}{unit}")
+            sl.valueChanged.connect(lambda v, val=val, unit=unit: val.setText(f"{v}{unit}"))
+            _debounced(sl, lambda _v: self._set_momentum())
+            self.glide_sliders[name] = sl
+            grid.addWidget(QLabel(tr(label)), r + i, 0)
+            grid.addWidget(sl, r + i, 1)
+            grid.addWidget(val, r + i, 2)
+            sl.setEnabled(on)
+        self.glide_on.toggled.connect(lambda v: [s.setEnabled(v) for s in self.glide_sliders.values()])
+        self.glide_on.toggled.connect(lambda _v: self._set_momentum())
+        return r + len(self._GLIDE)
+
+    def _set_momentum(self) -> None:
+        params = {n: s.value() / 100 if n == "distance" else s.value() for n, s in self.glide_sliders.items()}
+        on = self.glide_on.isChecked()
+        self.settings.save_momentum(self.dev, on, params)
+        engine = self.settings.engine
+        if engine is not None:
+            attempt(self, engine.configure_wheel, self.dev)
 
     def _set_thumb(self) -> None:
         mode, inv = self.thumb_mode.currentData(), self.thumb_inv.isChecked()

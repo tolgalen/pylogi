@@ -707,7 +707,7 @@ class CameraPage(QWidget):
             return
         self.reload()
         self.auto_btn.setEnabled(False)
-        QTimer.singleShot(self.SETTLE_MS, self._lock_auto)
+        QTimer.singleShot(self.SETTLE_MS, self, self._lock_auto)
 
     SETTLE_MS = 1800
 

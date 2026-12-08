@@ -225,6 +225,36 @@ def write_wheel(d: Hidpp20Device, hires: bool | None = None, invert: bool | None
     d.call(F.HIRES_WHEEL, 2, bytes([mode & 0xFF]))
 
 
+def wheel_divert(d: Hidpp20Device) -> bool:
+    """True while the main wheel reports to software instead of scrolling (HIRES_WHEEL mode bit 0)."""
+    _need(d, F.HIRES_WHEEL)
+    return bool(d.call(F.HIRES_WHEEL, 1)[0] & 0x01)
+
+
+def set_wheel_divert(d: Hidpp20Device, on: bool) -> None:
+    """Divert the main wheel to software; the other mode bits (resolution, direction) are kept."""
+    _need(d, F.HIRES_WHEEL)
+    mode = d.call(F.HIRES_WHEEL, 1)[0]
+    mode = (mode | 0x01) if on else (mode & ~0x01)
+    d.call(F.HIRES_WHEEL, 2, bytes([mode & 0xFF]))
+
+
+def wheel_multiplier(d: Hidpp20Device) -> int:
+    """High-resolution steps the wheel reports per notch (capability, function 0)."""
+    _need(d, F.HIRES_WHEEL)
+    return max(1, d.call(F.HIRES_WHEEL, 0)[0])
+
+
+def parse_wheel(report: bytes, feature_index: int, multiplier: int = 1) -> float | None:
+    """Wheel movement of a diverted wheel in notches (positive = up), None when the report is not one.
+
+    Payload: flags (0x10 = high resolution) and a signed 16 bit delta, in 1/multiplier notches when high-res."""
+    if len(report) < 7 or report[0] != 0x11 or report[2] != feature_index or report[3] >> 4 != 0:
+        return None
+    delta = struct.unpack(">h", report[5:7])[0]
+    return delta / max(multiplier, 1) if report[4] & 0x10 else float(delta)
+
+
 # ------------------------------------------------------------ report rate
 _EXT_RATES = ["8 ms", "4 ms", "2 ms", "1 ms", "500 µs", "250 µs", "125 µs"]
 
